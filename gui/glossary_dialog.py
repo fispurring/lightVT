@@ -45,8 +45,7 @@ class GlossaryDialog(ctk.CTkToplevel):
         self.center_window()
         
         # 初始化数据
-        glossary.load_glossary(glossary.to_glossary_filename(self.filename))
-        self.glossary_data = glossary.get_terms()
+        self.glossary_data = glossary.load_glossary(glossary.to_glossary_filename(self.filename))
         self.has_changes = False
         
         # 创建界面
@@ -728,9 +727,7 @@ class GlossaryDialog(ctk.CTkToplevel):
             # 更新数据
             self.update_data_from_sheet()
             
-            # 更新全局术语表
-            glossary.glossary = self.glossary_data.copy()
-            glossary.save_glossary(glossary.to_glossary_filename(self.filename))
+            glossary.save_glossary(glossary.to_glossary_filename(self.filename), self.glossary_data)
             
             self.has_changes = False
             self.update_save_status(False)

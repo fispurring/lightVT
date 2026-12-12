@@ -1,6 +1,5 @@
 from typing import Dict, List, Callable, Any, Optional, Tuple, Any
 from service import localization
-from service import glossary
 
 _OUTPUT_FORMAT = "可以先思考。请将最终的 JSON 字符串数组放在 <translation> 和 </translation> 之间，标签内只写数组。"
 
@@ -101,7 +100,9 @@ def parse_chunk(chunk: List[Dict]) -> str:
     """将字幕块转换为字符串"""
     return "\n".join([f"[[{s['id']}]]\n{s['text']}" for i, s in enumerate(chunk)])
 
-def generate_translation_prompt(context_chunk: List[Dict], main_indices: List[int]) -> str:
+def generate_translation_prompt(
+    context_chunk: List[Dict], main_indices: List[int], *, glossary_prompt: str = ""
+) -> str:
     """生成翻译提示 - 分离上下文和目标内容"""
     
     # 分离上下文和目标翻译内容
@@ -130,8 +131,6 @@ def generate_translation_prompt(context_chunk: List[Dict], main_indices: List[in
     start_num = context_chunk[main_indices[0]]['id']
     end_num = context_chunk[main_indices[-1]]['id']
     
-    # 术语表
-    glossary_prompt = glossary.generate_glossary_prompt(target_text)
     
     return f"""请翻译指定的字幕内容。
 
@@ -160,7 +159,9 @@ def generate_translation_prompt(context_chunk: List[Dict], main_indices: List[in
 
 {_OUTPUT_FORMAT}"""
 
-def generate_recommendation_prompt(context_chunk: List[Dict], main_indices: List[int],translated_text:str):
+def generate_recommendation_prompt(
+    context_chunk: List[Dict], main_indices: List[int], translated_text: str, *, glossary_prompt: str = ""
+):
     """生成改进建议提示"""
     
     # 构建上下文文本
@@ -178,7 +179,7 @@ def generate_recommendation_prompt(context_chunk: List[Dict], main_indices: List
 
 原文：
 {main_text}
-
+{glossary_prompt}
 译文：
 {translated_text}
 
@@ -189,7 +190,9 @@ def generate_recommendation_prompt(context_chunk: List[Dict], main_indices: List
 - 词句未翻译
 """
 
-def generate_review_translation_prompt(context_chunk: List[Dict], main_indices: List[int],translated_text:str) -> str:
+def generate_review_translation_prompt(
+    context_chunk: List[Dict], main_indices: List[int], translated_text: str, *, glossary_prompt: str = ""
+) -> str:
     """生成包含上下文的翻译提示"""
     
     main_text = parse_chunk([context_chunk[i] for i in main_indices])
@@ -201,13 +204,14 @@ def generate_review_translation_prompt(context_chunk: List[Dict], main_indices: 
 
 原文：
 {main_text}
-
+{glossary_prompt}
 错误译文：
 {translated_text}
 
 【输出要求】
 1. 新译文每条字幕必须与原文严格对应
 2. 本次直接返回 JSON 字符串数组，不加外层标签
+3. 如提供了术语表，重译时必须使用其中指定的译法
 
 【重要】格式要求：
 1. 必须输出 {expected_count} 条字幕
@@ -256,7 +260,10 @@ def generate_review_translation_prompt(context_chunk: List[Dict], main_indices: 
     ["不会从", "大地上消失", "[掌声]"]
 """
 
-def generate_improved_translation_prompt_with_recommendation(context_chunk: List[Dict], main_indices: List[int],translated_text:str,recommendation:str) -> str:
+def generate_improved_translation_prompt_with_recommendation(
+    context_chunk: List[Dict], main_indices: List[int], translated_text: str, recommendation: str,
+    *, glossary_prompt: str = ""
+) -> str:
     """生成包含上下文的翻译提示"""
     
     # 构建上下文文本，明确标记翻译目标
@@ -277,7 +284,7 @@ def generate_improved_translation_prompt_with_recommendation(context_chunk: List
 
 原文：
 {main_text}
-
+{glossary_prompt}
 译文：
 {translated_text}
 

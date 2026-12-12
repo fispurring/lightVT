@@ -7,6 +7,7 @@ import utils
 from service.log import get_logger
 from . import prompt
 from . import llm_helper
+from .llm_helper.errors import TranslationError
 import re
 from service import localization
 from service import glossary
@@ -112,6 +113,33 @@ def apply_translation_to_chunk(
     ]
 
 
+def _prepare_task_terms(
+    user_terms: Optional[Dict[str, str]], source_text: str, target_lang: str,
+    model_path: str, n_gpu_layers: int, stop_event: Optional[Any], log_fn: Callable[[str], None]
+) -> Optional[Dict[str, str]]:
+    if stop_event and stop_event.is_set():
+        log_fn(localization.get("log_processing_stopped"))
+        return None
+    if user_terms:
+        terms = user_terms.copy()
+        log_fn(localization.get("log_glossary_found").format(count=len(terms)))
+        return terms
+
+    log_fn(localization.get("log_no_glossary"))
+    terms = glossary.generate_from_subtitle_text(
+        source_text, target_lang, model_path, n_gpu_layers=n_gpu_layers,
+        stop_event=stop_event, update_progress=lambda message, progress: log_fn(message)
+    )
+    if stop_event and stop_event.is_set():
+        log_fn(localization.get("log_processing_stopped"))
+        return None
+    if terms:
+        log_fn(localization.get("log_glossary_generated").format(count=len(terms)))
+    else:
+        log_fn(localization.get("log_glossary_unavailable"))
+    return terms
+
+
 def translate_srt_file(
     input_path: str,
     output_path: str,
@@ -123,7 +151,8 @@ def translate_srt_file(
     context_size: int = 2,
     reflection_enabled: bool = False,
     log_fn: Callable[[str], None] = print,
-    stop_event: Optional[Any] = None
+    stop_event: Optional[Any] = None,
+    *, user_terms: Optional[Dict[str, str]] = None
 ) -> bool:
     # 检查停止信号
     if stop_event and stop_event.is_set():
@@ -145,7 +174,8 @@ def translate_srt_file(
         context_size=context_size,
         reflection_enabled=reflection_enabled,
         log_fn=log_fn,
-        stop_event=stop_event
+        stop_event=stop_event,
+        user_terms=user_terms
     )
 
 
@@ -160,7 +190,8 @@ def translate_srt_text(
     context_size: int = 2,
     reflection_enabled: bool = True,
     log_fn: Callable[[str], None] = print,
-    stop_event: Optional[Any] = None
+    stop_event: Optional[Any] = None,
+    *, user_terms: Optional[Dict[str, str]] = None
 ) -> bool:
     """翻译SRT文件的主函数"""
     try:
@@ -169,19 +200,11 @@ def translate_srt_text(
         log_fn(localization.get("log_parsed_subtitles").format(
             subtitles_length=len(subtitles)))
 
-        # 检测术语表
-        if glossary.is_empty():
-            log_fn(localization.get("log_no_glossary"))
-            glossary.load_generated_glossary(
-                subtitle_text=input_text,
-                target_language=target_lang,
-                model_path=model_path,
-                n_gpu_layers=n_gpu_layers,
-                stop_event=stop_event,
-                update_progress=log_fn
-            )
-        else:
-            log_fn(localization.get("log_glossary_found"))
+        task_terms = _prepare_task_terms(
+            user_terms, input_text, target_lang, model_path, n_gpu_layers, stop_event, log_fn
+        )
+        if task_terms is None:
+            return False
 
         # 初始化LLM
         log_fn(localization.get("log_initializing_translation_model").format(
@@ -208,13 +231,21 @@ def translate_srt_text(
             log_fn(localization.get("log_translating_chunk").format(
                 chunk_index=i+1, total_chunks=len(chunks)))
 
-            # 翻译
-            translated_text = llm_helper.subtitle.translate_text(
-                llm, chunk, system_prompt, log_fn=log_fn
-            )
+            target_text = "\n".join(line["text"] for line in chunk["main"])
+            glossary_prompt = glossary.generate_glossary_prompt(target_text, task_terms, log_fn=log_fn)
+            try:
+                translated_text = llm_helper.subtitle.translate_text(
+                    llm, chunk, system_prompt, log_fn=log_fn, glossary_prompt=glossary_prompt
+                )
+            except TranslationError as error:
+                log_fn(localization.get("msg_translation_failed").format(reason=error))
+                translated_text = ""
+            if stop_event and stop_event.is_set():
+                log_fn(localization.get("log_processing_stopped"))
+                return False
 
             # 只有在启用反思时才进行改良
-            if reflection_enabled:
+            if reflection_enabled and translated_text:
                 log_fn(localization.get("log_reflection_improvement"))
 
                 # 改良意见
@@ -223,7 +254,7 @@ def translate_srt_text(
                     chunk,
                     translated_text,
                     target_lang=target_lang,
-                    log_fn=log_fn
+                    log_fn=log_fn, glossary_prompt=glossary_prompt
                 )
 
                 # 改良翻译
@@ -233,18 +264,21 @@ def translate_srt_text(
                     translated_text,
                     recommendation,
                     system_prompt,
-                    log_fn=log_fn
+                    log_fn=log_fn, glossary_prompt=glossary_prompt
                 )
-            else:
+            elif translated_text:
                 log_fn(localization.get("log_reflection_disabled"))
 
-            # review翻译
+            if stop_event and stop_event.is_set():
+                log_fn(localization.get("log_processing_stopped"))
+                return False
+
             translated_text = llm_helper.subtitle.review_translation(
                 llm,
                 chunk,
                 translated_text,
                 system_prompt,
-                log_fn=log_fn
+                log_fn=log_fn, glossary_prompt=glossary_prompt
             )
 
             # 应用翻译结果
@@ -255,6 +289,10 @@ def translate_srt_text(
             # 可选休息以防止API速率限制
             if i < len(chunks) - 1:
                 time.sleep(0.5)
+
+        if stop_event and stop_event.is_set():
+            log_fn(localization.get("log_processing_stopped"))
+            return False
 
         # 格式化并保存结果
         output_content = format_srt(translated_subtitles)
@@ -268,6 +306,9 @@ def translate_srt_text(
             output_path=output_path))
         return True
 
+    except TranslationError as error:
+        log_fn(localization.get("msg_translation_retry_failed").format(reason=error))
+        return False
     except Exception as e:
         log_fn(localization.get("log_translation_error").format(
             error_message=str(e), traceback=traceback.format_exc()))
@@ -283,7 +324,8 @@ def translate_plain_text_file(
     n_gpu_layers: int = 0,
     reflection_enabled: bool = False,
     log_fn: Callable[[str], None] = print,
-    stop_event: Optional[Any] = None
+    stop_event: Optional[Any] = None,
+    *, user_terms: Optional[Dict[str, str]] = None
 ) -> bool:
     """翻译纯文本文件的主函数"""
     try:
@@ -296,19 +338,11 @@ def translate_plain_text_file(
         log_fn(f"{localization.get('log_reading_plain_text_file')} {input_path}")
         content = utils.safe_read_file(input_path)
 
-        # 检测术语表
-        if glossary.is_empty():
-            log_fn(localization.get("log_no_glossary"))
-            glossary.load_generated_glossary(
-                subtitle_text=content,
-                target_language=target_lang,
-                model_path=model_path,
-                n_gpu_layers=n_gpu_layers,
-                stop_event=stop_event,
-                update_progress=log_fn
-            )
-        else:
-            log_fn(localization.get("log_glossary_found"))
+        task_terms = _prepare_task_terms(
+            user_terms, content, target_lang, model_path, n_gpu_layers, stop_event, log_fn
+        )
+        if task_terms is None:
+            return False
 
         # 初始化LLM
         log_fn(localization.get("log_initializing_translation_model").format(
@@ -339,10 +373,27 @@ def translate_plain_text_file(
             log_fn(localization.get("log_translating_chunk").format(
                 chunk_index=i+1, total_chunks=len(chunks)))
 
-            # 翻译文本
-            chunk_translated_text = llm_helper.plain_text.translate_text(
-                llm, chunk, system_prompt, log_fn=log_fn
-            )
+            glossary_prompt = glossary.generate_glossary_prompt(chunk, task_terms, log_fn=log_fn)
+            for attempt in range(2):
+                try:
+                    chunk_translated_text = llm_helper.plain_text.translate_text(
+                        llm, chunk, system_prompt, log_fn=log_fn, glossary_prompt=glossary_prompt
+                    )
+                    status = "msg_translation_retry_success" if attempt else "msg_translation_complete"
+                    log_fn(localization.get(status).format(result_length=len(chunk_translated_text)))
+                    break
+                except TranslationError as error:
+                    if stop_event and stop_event.is_set():
+                        log_fn(localization.get("log_processing_stopped"))
+                        return False
+                    if attempt:
+                        log_fn(localization.get("msg_translation_retry_failed").format(reason=error))
+                        return False
+                    log_fn(localization.get("msg_translation_failed").format(reason=error))
+                    log_fn(localization.get("msg_translation_retrying"))
+            if stop_event and stop_event.is_set():
+                log_fn(localization.get("log_processing_stopped"))
+                return False
 
             # 只有在启用反思时才进行改良
             if reflection_enabled:
@@ -354,7 +405,7 @@ def translate_plain_text_file(
                     chunk,
                     chunk_translated_text,
                     target_lang=target_lang,
-                    log_fn=log_fn
+                    log_fn=log_fn, glossary_prompt=glossary_prompt
                 )
 
                 # 改良翻译
@@ -364,13 +415,17 @@ def translate_plain_text_file(
                     chunk_translated_text,
                     recommendation,
                     system_prompt,
-                    log_fn=log_fn
+                    log_fn=log_fn, glossary_prompt=glossary_prompt
                 )
 
             else:
                 log_fn(localization.get("log_reflection_disabled"))
 
             translated_text += chunk_translated_text
+
+        if stop_event and stop_event.is_set():
+            log_fn(localization.get("log_processing_stopped"))
+            return False
 
         # 保存结果
         os.makedirs(os.path.dirname(

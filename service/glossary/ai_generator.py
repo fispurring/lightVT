@@ -12,7 +12,6 @@ from utils import settings
 from utils import strip_thinking, extract_quoted_strings, extract_markdown_list_terms, JSON_STRING_ARRAY, JSON_STRING_OBJECT
 
 logger = log.get_logger("AIGlossaryGenerator")
-_progress_var = 0.0
 
 # System prompt 强制约束模型只输出 JSON，禁止思考过程、分析、markdown 代码块等
 JSON_ONLY_SYSTEM_PROMPT = (
@@ -67,7 +66,9 @@ def generate_glossary_from_subtitle(
     update_progress: Callable[[str, float], None] = None
 ) -> Dict[str, str]:
     """🔥 从字幕文本生成术语表 - 主函数（移除外部翻译函数参数）"""
-    global _progress_var
+    progress = 0.0
+    if stop_event is None:
+        stop_event = threading.Event()
     
     if not config:
         config = ExtractionConfig()
@@ -76,16 +77,13 @@ def generate_glossary_from_subtitle(
     
     try:
         def add_progress(msg:str,increment: float):
-            global _progress_var
-            if update_progress:
-                _progress_var += increment
-                update_progress(msg, _progress_var)
+            set_progress(msg, progress + increment)
                 
         def set_progress(msg: str, value: float):
-            global _progress_var
+            nonlocal progress
+            progress = value
             if update_progress:
-                _progress_var = value
-                update_progress(msg, _progress_var)
+                update_progress(msg, progress)
 
         if stop_event.is_set():
             logger.info("生成术语表已被取消")
@@ -207,7 +205,6 @@ def extract_terms_with_context(
     add_progress: Callable
 ) -> Dict[str, List[str]]:
     """🔥 从文本片段提取术语及其上下文（移除外部翻译函数参数）"""
-    global _progress_var
     if chunks is None or len(chunks) == 0:
         logger.warning("没有可处理的文本片段")
         return {}
@@ -543,11 +540,12 @@ def translate_terms_with_context(
     add_progress: Callable
 ) -> Dict[str, str]:
     """🔥 带上下文的术语翻译（使用内部翻译函数）"""
-    global _progress_var
     glossary = {}
-    batch_size = 10  
-    progress_step = 0.3 / math.ceil(len(terms) / batch_size)
-    batch_count = len(terms) // batch_size + 1
+    if not terms:
+        return glossary
+    batch_size = 10
+    batch_count = math.ceil(len(terms) / batch_size)
+    progress_step = 0.3 / batch_count
     
     for i in range(0, len(terms), batch_size):
         if stop_event.is_set():

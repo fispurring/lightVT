@@ -2,6 +2,7 @@ import argparse
 import sys
 from pathlib import Path
 from interface import process_file
+from service import localization
 from service.log import get_logger
 import utils
 
@@ -31,6 +32,9 @@ def main():
             parser.print_help()
             return
         
+        localization.init(lang="zh-CN", config_dir=str(Path(__file__).resolve().parent / "assets/localization"))
+        if Path(args.input).suffix.lower() == ".txt":
+            args.processing_mode = "translate_plain_text"
         result = process_file(vars(args))
         if result:
             print("处理完成!")

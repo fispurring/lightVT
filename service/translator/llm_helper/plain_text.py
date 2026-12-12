@@ -4,6 +4,7 @@ from service.log import get_logger
 from service import localization
 from utils import settings
 from utils.llm_utils import completion_content, strip_translation_thinking
+from .errors import TranslationError
 
 logger = get_logger("LightVT")
 
@@ -22,14 +23,15 @@ def translate_text(
     system_prompt: str,
     max_tokens: Optional[int] = None,
     temperature: float = 0.2,
-    log_fn: Callable[[str], None] = print
+    log_fn: Callable[[str], None] = print,
+    *, glossary_prompt: str = ""
 ) -> str:
     """使用LLM翻译纯文本"""
     
     text_length = len(text)
     log_fn(localization.get("msg_translating_text").format(characters_count=text_length))
     
-    user_prompt = prompt.plain_text.generate_translation_prompt(text)
+    user_prompt = prompt.plain_text.generate_translation_prompt(text, glossary_prompt=glossary_prompt)
     
     response = llm.create_chat_completion(
         messages=[
@@ -42,10 +44,8 @@ def translate_text(
     
     translated_text = _extract_translation(response)
     if not translated_text:
-        raise ValueError(localization.get("msg_translation_missing"))
+        raise TranslationError.from_response(response, "translation_invalid_text")
     
-    log_fn(localization.get("msg_translation_complete")
-        .format(result_length=len(translated_text)))
     logger.info(f"纯文本翻译结果：\n{translated_text}")
     
     return translated_text
@@ -57,11 +57,14 @@ def ask_for_recommendation(
         target_lang: str, 
         max_tokens: Optional[int] = None,
         temperature: float = 0.1, 
-        log_fn: Callable[[str], None] = print) -> str:
+        log_fn: Callable[[str], None] = print,
+        *, glossary_prompt: str = "") -> str:
     """改进翻译结果"""
     
     review_system_prompt = prompt.plain_text.generate_recommendation_system_prompt(target_lang)
-    user_prompt = prompt.plain_text.generate_recommendation_prompt(source_text, translated_text)
+    user_prompt = prompt.plain_text.generate_recommendation_prompt(
+        source_text, translated_text, glossary_prompt=glossary_prompt
+    )
     response = llm.create_chat_completion(
         messages=[
             {"role": "system", "content": review_system_prompt},
@@ -85,9 +88,12 @@ def improve_translation_with_recommendation(
         system_prompt: str,
         max_tokens: Optional[int] = None,
         temperature: float = 0.2,
-        log_fn: Callable[[str], None] = print) -> str:
+        log_fn: Callable[[str], None] = print,
+        *, glossary_prompt: str = "") -> str:
     """根据改进意见改进翻译"""
-    user_prompt = prompt.plain_text.generate_improved_translation_prompt_with_recommendation(source_text, translated_text, recommendation)
+    user_prompt = prompt.plain_text.generate_improved_translation_prompt_with_recommendation(
+        source_text, translated_text, recommendation, glossary_prompt=glossary_prompt
+    )
     response = llm.create_chat_completion(
         messages=[
             {"role": "system", "content": system_prompt},

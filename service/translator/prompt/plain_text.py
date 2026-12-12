@@ -1,6 +1,5 @@
 from typing import Dict, List, Callable, Any, Optional, Tuple, Any
 from service import localization
-from service import glossary
 
 _OUTPUT_FORMAT = "可以先思考。请将最终译文放在 <translation> 和 </translation> 之间，标签内只写译文，保留原文分段。"
 
@@ -22,10 +21,8 @@ def generate_system_prompt(source_lang: str, target_lang: str) -> str:
 4. 保持歌词的音乐符号 ♪
 """
 
-def generate_translation_prompt(text: str) -> str:
+def generate_translation_prompt(text: str, *, glossary_prompt: str = "") -> str:
     """生成纯文本翻译提示"""
-    # 术语表
-    glossary_prompt = glossary.generate_glossary_prompt(text)
     return f"""请翻译以下文本：
 {text}
 
@@ -42,27 +39,29 @@ def generate_recommendation_system_prompt(target_lang: str) -> str:
     好的翻译不需要强行改进。
 """
 
-def generate_recommendation_prompt(source_text:str,translated_text:str):
+def generate_recommendation_prompt(source_text: str, translated_text: str, *, glossary_prompt: str = ""):
     """生成改进建议提示"""
     
     return f"""请查阅原文以及译文，评估翻译质量，提出简洁明了的改进建议。
 
 原文：
 {source_text}
-
+{glossary_prompt}
 译文：
 {translated_text}
 
 """
 
-def generate_improved_translation_prompt_with_recommendation(source_text: str, translated_text:str,recommendation:str) -> str:
+def generate_improved_translation_prompt_with_recommendation(
+    source_text: str, translated_text: str, recommendation: str, *, glossary_prompt: str = ""
+) -> str:
     """生成包含上下文的翻译提示"""
     # 计算需要输出的字幕条数
     return f"""请根据建议改进翻译。
 
 原文：
 {source_text}
-
+{glossary_prompt}
 译文：
 {translated_text}
 

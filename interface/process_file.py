@@ -34,13 +34,18 @@ def process_file(args):
         log_callback(f"{start_processing}...")
         
 
-        glossary_filename = glossary.to_glossary_filename(input_file)
-        glossary.load_glossary(glossary_filename)
+        if processing_mode == "extract_subtitle":
+            log_callback(localization.get("log_extracting_subtitles"))
+            extract_subtitles_to_file(input_file, output_file)
+            return True
+
+        user_terms = glossary.load_glossary(glossary.to_glossary_filename(input_file))
 
         if processing_mode == "translate_plain_text":
             log_translating_plain_text = localization.get("log_translating_plain_text")
             log_callback(log_translating_plain_text)
-            translate_plain_text_file(
+            return translate_plain_text_file(
+                user_terms=user_terms,
                 input_path=input_file,
                 output_path=output_file,
                 model_path=model_path,
@@ -51,17 +56,14 @@ def process_file(args):
                 log_fn=log_callback,
                 stop_event=stop_event
             )
-        elif processing_mode == "extract_subtitle":
-            log_extracting_subtitles = localization.get("log_extracting_subtitles")
-            log_callback(log_extracting_subtitles)
-            extract_subtitles_to_file(input_file, output_file)
         else:
             translate_only = True if utils.get_file_type(input_file) == FileType.SUBTITLE else False
             if translate_only:
                 log_translating_subtitles = localization.get("log_translating_subtitles")
                 log_callback(log_translating_subtitles)
                 
-                translate_srt_file(
+                return translate_srt_file(
+                    user_terms=user_terms,
                     input_path=input_file,
                     output_path=output_file,
                     model_path=model_path,
@@ -77,7 +79,8 @@ def process_file(args):
                 log_extracting_and_translating_subtitles = localization.get("log_extracting_and_translating_subtitles")
                 log_callback(log_extracting_and_translating_subtitles)
                 subtitles_text=extract_subtitles(input_file)
-                translate_srt_text(
+                return translate_srt_text(
+                    user_terms=user_terms,
                     input_text=subtitles_text,
                     output_path=output_file,
                     model_path=model_path,
@@ -88,8 +91,6 @@ def process_file(args):
                     log_fn=log_callback,
                     stop_event=stop_event
                 )
-        
-        return True
         
     except Exception as e:
         log_callback(f"处理出错: {str(e)}")

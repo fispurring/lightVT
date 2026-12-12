@@ -6,6 +6,7 @@ from llama_cpp import Llama, LlamaGrammar
 from utils import JSON_STRING_ARRAY, json_array_to_subtitle_format
 from utils import settings
 from utils.llm_utils import completion_content, strip_translation_thinking
+from .errors import TranslationError
 
 logger = get_logger("LightVT")
 
@@ -15,6 +16,8 @@ def prepare_text_for_translation(chunk: List[Dict[str, str]]) -> str:
 
 def parse_translation_text(translated_text: str) -> List[str]:
     """解析翻译文本，提取每条内容（支持 [[编号]] 格式）"""
+    if not translated_text.strip():
+        return []
     lines = translated_text.strip().split("\n")
     parsed_lines = []
     
@@ -39,13 +42,22 @@ def parse_translation_text(translated_text: str) -> List[str]:
     return parsed_lines
 
 
+def _read_translation(response: dict, full_context: List[Dict], main_indices: List[int]) -> str:
+    content = completion_content(response)
+    translation = json_array_to_subtitle_format(content, full_context, main_indices) if content.strip() else ""
+    if not translation:
+        raise TranslationError.from_response(response, "translation_invalid_subtitles")
+    return translation
+
+
 def translate_text(
     llm: Any, 
     chunk: Dict[str, Any],
     system_prompt: str, 
     max_tokens: Optional[int] = None,
     temperature: float = 0.2, 
-    log_fn: Callable[[str], None] = print
+    log_fn: Callable[[str], None] = print,
+    *, glossary_prompt: str = ""
 ) -> str:
     """使用LLM翻译文本"""
     main_chunk = chunk['main']
@@ -60,7 +72,9 @@ def translate_text(
     log_fn(localization.get("msg_translating_text").format(characters_count=main_chunk_text_length))
     
     # 生成上下文感知的提示
-    user_prompt =prompt.subtitle.generate_translation_prompt(full_context, main_indices)
+    user_prompt = prompt.subtitle.generate_translation_prompt(
+        full_context, main_indices, glossary_prompt=glossary_prompt
+    )
     
     response = llm.create_chat_completion(
         messages=[
@@ -71,12 +85,10 @@ def translate_text(
         temperature=temperature,
     )
     
-    translated_json = completion_content(response)
-    translated_text = json_array_to_subtitle_format(translated_json, full_context, main_indices)
-    
-    log_fn(localization.get("msg_translation_complete")
-        .format(result_length=len(translated_text)))
-    logger.info(f"翻译提示词:\n{user_prompt}") 
+    logger.info(f"翻译提示词:\n{user_prompt}")
+    translated_text = _read_translation(response, full_context, main_indices)
+    if len(parse_translation_text(translated_text)) == len(main_indices):
+        log_fn(localization.get("msg_translation_complete").format(result_length=len(translated_text)))
     logger.info(f"翻译结果：\n{translated_text}")
     
     return translated_text
@@ -88,7 +100,8 @@ def ask_for_recommendation(
         target_lang: str, 
         max_tokens: Optional[int] = None,
         temperature: float = 0.1, 
-        log_fn: Callable[[str], None] = print) -> str:
+        log_fn: Callable[[str], None] = print,
+        *, glossary_prompt: str = "") -> str:
     """改进翻译结果"""
     # 这里可以添加更复杂的改良逻辑
     full_context = chunk['context']
@@ -97,7 +110,9 @@ def ask_for_recommendation(
     main_indices = chunk['main_indices']
     
     review_system_prompt = prompt.subtitle.generate_recommendation_system_prompt(target_lang)
-    user_prompt = prompt.subtitle.generate_recommendation_prompt(full_context,main_indices,translated_text)
+    user_prompt = prompt.subtitle.generate_recommendation_prompt(
+        full_context, main_indices, translated_text, glossary_prompt=glossary_prompt
+    )
     response = llm.create_chat_completion(
         messages=[
             {"role": "system", "content": review_system_prompt},
@@ -121,13 +136,16 @@ def improve_translation_with_recommendation(
         system_prompt: str,
         max_tokens: Optional[int] = None,
         temperature: float = 0.3,
-        log_fn: Callable[[str], None] = print) -> str:
+        log_fn: Callable[[str], None] = print,
+        *, glossary_prompt: str = "") -> str:
     """根据改进意见改进翻译"""
     full_context = chunk['context']
     
     main_indices = chunk['main_indices']
     
-    user_prompt = prompt.subtitle.generate_improved_translation_prompt_with_recommendation(full_context,main_indices,translated_text,recommendation)
+    user_prompt = prompt.subtitle.generate_improved_translation_prompt_with_recommendation(
+        full_context, main_indices, translated_text, recommendation, glossary_prompt=glossary_prompt
+    )
     response = llm.create_chat_completion(
         messages=[
             {"role": "system", "content": system_prompt},
@@ -156,7 +174,8 @@ def review_translation(
         system_prompt: str,
         max_tokens: Optional[int] = None,
         temperature: float = 0.2,
-        log_fn: Callable[[str], None] = print) -> str:
+        log_fn: Callable[[str], None] = print,
+        *, glossary_prompt: str = "") -> str:
     """改进翻译结果"""
     full_context = chunk['context']
     
@@ -166,8 +185,14 @@ def review_translation(
     translated_lines = parse_translation_text(translated_text)
     
     if len(translated_lines) != len(main_indices):
-        user_prompt = prompt.subtitle.generate_review_translation_prompt(full_context,main_indices,translated_text)
-        # user_prompt =prompt.generate_translation_prompt(full_context, main_indices)
+        if translated_lines:
+            log_fn(localization.get("translation_count_mismatch").format(
+                expected=len(main_indices), actual=len(translated_lines)))
+        log_fn(localization.get("msg_translation_retrying"))
+        user_prompt = prompt.subtitle.generate_review_translation_prompt(
+            full_context, main_indices, translated_text, glossary_prompt=glossary_prompt
+        )
+        logger.info(f"review改进翻译提示词：{user_prompt}")
         response = llm.create_chat_completion(
             messages=[
                 {"role": "system", "content": system_prompt},
@@ -178,12 +203,14 @@ def review_translation(
             grammar=LlamaGrammar.from_string(JSON_STRING_ARRAY),
         )
         
-        improved_json = completion_content(response)
-        improved_translation = json_array_to_subtitle_format(improved_json, full_context, main_indices) or translated_text
+        improved_translation = _read_translation(response, full_context, main_indices)
+        actual = len(parse_translation_text(improved_translation))
+        if actual != len(main_indices):
+            raise TranslationError(localization.get("translation_count_mismatch").format(
+                expected=len(main_indices), actual=actual))
+        log_fn(localization.get("msg_translation_retry_success").format(result_length=len(improved_translation)))
         
         src_text = "\n".join([f"{i+1}. {s['text']}" for i, s in enumerate(chunk["main"])])
-        logger.info("原文与译文条数不匹配")
-        logger.info(f"review改进翻译提示词：{user_prompt}")
         logger.info(f"原文:{src_text}")
         logger.info(f"原翻译: {translated_text}")
         logger.info(f"改进后的翻译: {improved_translation}")

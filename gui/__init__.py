@@ -599,11 +599,14 @@ class LightVTGUI:
             self.log_message(f"{msg_start_processing} {args['input']}")
             
             # 调用处理函数
-            process_file(args)
+            succeeded = process_file(args)
             
             if self.stop_event.is_set():
                 self.log_message(localization.get("msg_processing_stopped"))
                 self.progress_var.set(localization.get("stopped"))
+            elif not succeeded:
+                self.progress_var.set(localization.get("error"))
+                messagebox.showerror(localization.get("error"), localization.get("msg_processing_failed"))
             else:
                 self.log_message(localization.get("msg_processing_complete"))
                 self.progress_var.set(localization.get("completed"))

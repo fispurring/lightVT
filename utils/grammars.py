@@ -80,8 +80,8 @@ def json_array_to_subtitle_format(
             break
         subtitle_id = full_context[main_indices[i]]['id']
         cleaned_translation = strip_translation_thinking(translation)
-        if translation.strip() and not cleaned_translation:
-            logger.warning("字幕 %s 仅包含推理内容，需重新翻译", subtitle_id)
+        if not cleaned_translation:
+            logger.warning("字幕 %s 无有效译文，需重新翻译", subtitle_id)
             return ""
         result.append(f"[[{subtitle_id}]]")
         result.append(cleaned_translation)
