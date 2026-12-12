@@ -8,6 +8,7 @@ from typing import Dict, List, Set, Tuple, Optional, Callable
 from dataclasses import dataclass
 from service import log,localization
 from llama_cpp import Llama, LlamaGrammar
+from utils import settings
 from utils import strip_thinking, extract_quoted_strings, extract_markdown_list_terms, JSON_STRING_ARRAY, JSON_STRING_OBJECT
 
 logger = log.get_logger("AIGlossaryGenerator")
@@ -46,7 +47,7 @@ def _create_chat_completion(
         kwargs = {
             "messages": messages,
             "temperature": 0.1,
-            "max_tokens": 4096,
+            "max_tokens": settings.get_max_tokens(),
         }
         if grammar:
             kwargs["grammar"] = grammar
@@ -108,7 +109,7 @@ def generate_glossary_from_subtitle(
         llm = Llama(
             model_path=model_path,
             n_gpu_layers=n_gpu_layers,
-            n_ctx=8192,
+            n_ctx=settings.get_n_ctx(),
             verbose=False
         )
         # 步骤2: 从每个切片提取术语（包含上下文）

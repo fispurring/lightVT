@@ -2,6 +2,8 @@ from typing import Dict, List, Callable, Any, Optional, Tuple, Any
 from service import localization
 from service import glossary
 
+_OUTPUT_FORMAT = "可以先思考。请将最终译文放在 <translation> 和 </translation> 之间，标签内只写译文，保留原文分段。"
+
 def generate_system_prompt(source_lang: str, target_lang: str) -> str:
     """生成纯文本翻译系统提示"""
     translate_lang = None
@@ -14,7 +16,7 @@ def generate_system_prompt(source_lang: str, target_lang: str) -> str:
     
     return f"""你是一个专业的文本翻译专家。{translate_lang}。
 重要规则：
-1. 只输出翻译后的文本，禁止输出任何思考过程、分析步骤、解释或注释
+1. 可以先思考，最终译文不包含分析、解释或注释
 2. 保持原文的格式和语气，确保翻译自然流畅
 3. 如果遇到歌词，请直接翻译，不要用星号或其他符号替代
 4. 保持歌词的音乐符号 ♪
@@ -24,13 +26,12 @@ def generate_translation_prompt(text: str) -> str:
     """生成纯文本翻译提示"""
     # 术语表
     glossary_prompt = glossary.generate_glossary_prompt(text)
-    return f"""/nothink
-/no_think
-请翻译以下文本：
+    return f"""请翻译以下文本：
 {text}
 
 {glossary_prompt}
 
+{_OUTPUT_FORMAT}
 """
 
 def generate_recommendation_system_prompt(target_lang: str) -> str:
@@ -57,9 +58,7 @@ def generate_recommendation_prompt(source_text:str,translated_text:str):
 def generate_improved_translation_prompt_with_recommendation(source_text: str, translated_text:str,recommendation:str) -> str:
     """生成包含上下文的翻译提示"""
     # 计算需要输出的字幕条数
-    return f"""/nothink
-/no_think
-请根据建议改进翻译。
+    return f"""请根据建议改进翻译。
 
 原文：
 {source_text}
@@ -73,6 +72,5 @@ def generate_improved_translation_prompt_with_recommendation(source_text: str, t
 结合原文、译文以及改进建议，输出最终的翻译译文。
 保持人称代词、术语翻译的一致性。
 
-【重要】格式要求：
-1. 只给出译文，不要有任何解释、注释或标记
+{_OUTPUT_FORMAT}
 """

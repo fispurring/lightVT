@@ -3,7 +3,9 @@ from service.translator import prompt
 from service.log import get_logger
 from service import localization
 from llama_cpp import Llama, LlamaGrammar
-from utils import strip_thinking, JSON_STRING_ARRAY, json_array_to_subtitle_format
+from utils import JSON_STRING_ARRAY, json_array_to_subtitle_format
+from utils import settings
+from utils.llm_utils import completion_content, strip_translation_thinking
 
 logger = get_logger("LightVT")
 
@@ -41,7 +43,7 @@ def translate_text(
     llm: Any, 
     chunk: Dict[str, Any],
     system_prompt: str, 
-    max_tokens: int = 8192, 
+    max_tokens: Optional[int] = None,
     temperature: float = 0.2, 
     log_fn: Callable[[str], None] = print
 ) -> str:
@@ -65,13 +67,11 @@ def translate_text(
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
         ],
-        max_tokens=max_tokens,
+        max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
         temperature=temperature,
-        grammar=LlamaGrammar.from_string(JSON_STRING_ARRAY),
     )
     
-    translated_json = response["choices"][0]["message"]["content"].strip()
-    # Grammar 保证 JSON 输出，转换为 [[N]] 格式
+    translated_json = completion_content(response)
     translated_text = json_array_to_subtitle_format(translated_json, full_context, main_indices)
     
     log_fn(localization.get("msg_translation_complete")
@@ -86,7 +86,7 @@ def ask_for_recommendation(
         chunk: Dict[str, Any],
         translated_text: str,
         target_lang: str, 
-        max_tokens: int = 8192, 
+        max_tokens: Optional[int] = None,
         temperature: float = 0.1, 
         log_fn: Callable[[str], None] = print) -> str:
     """改进翻译结果"""
@@ -103,14 +103,10 @@ def ask_for_recommendation(
             {"role": "system", "content": review_system_prompt},
             {"role": "user", "content": user_prompt}
         ],
-        max_tokens=max_tokens,
+        max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
         temperature=temperature
     )
-    # 目前仅返回原翻译结果
-    recommendation = response["choices"][0]["message"]["content"].strip()
-    
-    # 剥除可能的思考过程
-    recommendation = strip_thinking(recommendation)
+    recommendation = strip_translation_thinking(completion_content(response))
     
     log_fn(localization.get("msg_improvement_prompt_generated"))
     logger.info(f"改进建议提示词：{user_prompt}")
@@ -123,7 +119,7 @@ def improve_translation_with_recommendation(
         translated_text: str,
         recommendation: str,
         system_prompt: str,
-        max_tokens: int = 8192,
+        max_tokens: Optional[int] = None,
         temperature: float = 0.3,
         log_fn: Callable[[str], None] = print) -> str:
     """根据改进意见改进翻译"""
@@ -137,13 +133,12 @@ def improve_translation_with_recommendation(
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
         ],
-        max_tokens=max_tokens,
+        max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
         temperature=temperature,
-        grammar=LlamaGrammar.from_string(JSON_STRING_ARRAY),
     )
     
-    improved_json = response["choices"][0]["message"]["content"].strip()
-    improved_translation = json_array_to_subtitle_format(improved_json, full_context, main_indices)
+    improved_json = completion_content(response)
+    improved_translation = json_array_to_subtitle_format(improved_json, full_context, main_indices) or translated_text
     
     src_text = "\n".join([f"{i+1}. {s['text']}" for i, s in enumerate(chunk["main"])])
     
@@ -159,7 +154,7 @@ def review_translation(
         chunk: Dict[str, Any],
         translated_text: str,
         system_prompt: str,
-        max_tokens: int = 8192,
+        max_tokens: Optional[int] = None,
         temperature: float = 0.2,
         log_fn: Callable[[str], None] = print) -> str:
     """改进翻译结果"""
@@ -178,13 +173,13 @@ def review_translation(
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt}
             ],
-            max_tokens=max_tokens,
+            max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
             temperature=temperature,
             grammar=LlamaGrammar.from_string(JSON_STRING_ARRAY),
         )
         
-        improved_json = response["choices"][0]["message"]["content"].strip()
-        improved_translation = json_array_to_subtitle_format(improved_json, full_context, main_indices)
+        improved_json = completion_content(response)
+        improved_translation = json_array_to_subtitle_format(improved_json, full_context, main_indices) or translated_text
         
         src_text = "\n".join([f"{i+1}. {s['text']}" for i, s in enumerate(chunk["main"])])
         logger.info("原文与译文条数不匹配")

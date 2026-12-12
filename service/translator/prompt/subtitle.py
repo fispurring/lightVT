@@ -2,6 +2,8 @@ from typing import Dict, List, Callable, Any, Optional, Tuple, Any
 from service import localization
 from service import glossary
 
+_OUTPUT_FORMAT = "可以先思考。请将最终的 JSON 字符串数组放在 <translation> 和 </translation> 之间，标签内只写数组。"
+
 def generate_system_prompt(source_lang: str, target_lang: str) -> str:
     """生成系统提示"""
     translate_lang = None
@@ -15,7 +17,7 @@ def generate_system_prompt(source_lang: str, target_lang: str) -> str:
     return f"""你是一个专业的字幕翻译专家。{translate_lang}。
 
 重要规则：
-1. 只输出翻译后的文本，禁止输出任何思考过程、分析步骤、解释或注释
+1. 可以先思考，最终译文不包含分析、解释或注释
 2. 保持原文的格式和语气，确保翻译自然流畅
 3. 如果遇到歌词，请直接翻译，不要用星号或其他符号替代
 4. 保持歌词的音乐符号 ♪
@@ -145,9 +147,7 @@ def generate_translation_prompt(context_chunk: List[Dict], main_indices: List[in
     # 术语表
     glossary_prompt = glossary.generate_glossary_prompt(target_text)
     
-    return f"""/nothink
-/no_think
-请翻译指定的字幕内容。
+    return f"""请翻译指定的字幕内容。
 
 【上下文参考】（仅供理解语境，不要翻译）：
 {context_text}
@@ -161,7 +161,6 @@ def generate_translation_prompt(context_chunk: List[Dict], main_indices: List[in
 1. 使用上下文理解语境和情感色彩，但不要翻译上下文
 2. 每个编号及编号下面的内容算一条字幕，输出数量必须和翻译目标一致
 3. 术语表中的术语请严格按照对应关系翻译
-4. 只输出最终 JSON，不要输出思考过程、分析步骤、解释或注释
 
 【重要指令】
 1. 只翻译"翻译目标"部分的{expected_count}条内容
@@ -173,7 +172,7 @@ def generate_translation_prompt(context_chunk: List[Dict], main_indices: List[in
    每个元素按顺序对应一条字幕的译文
    如果某条字幕需要多行显示，使用 \\n 分隔，如："第一行\\n第二行"
 
-请开始翻译："""
+{_OUTPUT_FORMAT}"""
 
 def generate_recommendation_prompt(context_chunk: List[Dict], main_indices: List[int],translated_text:str):
     """生成改进建议提示"""
@@ -212,9 +211,7 @@ def generate_review_translation_prompt(context_chunk: List[Dict], main_indices: 
     # 计算需要输出的字幕条数
     expected_count = len(main_indices)
     
-    return f"""/nothink
-/no_think
-译文与原文的序号内容不匹配，请重新翻译原文 ，新译文严格保持与原文序号内容一致。
+    return f"""译文与原文的序号内容不匹配，请重新翻译原文 ，新译文严格保持与原文序号内容一致。
 
 原文：
 {main_text}
@@ -224,7 +221,7 @@ def generate_review_translation_prompt(context_chunk: List[Dict], main_indices: 
 
 【输出要求】
 1. 新译文每条字幕必须与原文严格对应
-2. 只输出最终 JSON，不要输出思考过程、分析步骤、解释或注释
+2. 本次直接返回 JSON 字符串数组，不加外层标签
 
 【重要】格式要求：
 1. 必须输出 {expected_count} 条字幕
@@ -287,9 +284,7 @@ def generate_improved_translation_prompt_with_recommendation(context_chunk: List
     # 计算需要输出的字幕条数
     expected_count = len(main_indices)
     
-    return f"""/nothink
-/no_think
-请根据建议改进翻译，严格保持字幕条数不变。
+    return f"""请根据建议改进翻译，严格保持字幕条数不变。
 
 上下文参考（仅供理解语境，不是要翻译的原文）：
 {context_text}
@@ -311,9 +306,9 @@ def generate_improved_translation_prompt_with_recommendation(context_chunk: List
 1. 必须输出 {expected_count} 条字幕
 2. 绝对不能丢失、合并或跳过任何条目
 3. 歌词部分请直接翻译，不要用星号或其他符号替代
-4. 只输出最终 JSON，不要输出思考过程、分析步骤、解释或注释
 
 输出格式（严格的 JSON 字符串数组）：
 必须输出包含 {expected_count} 个字符串元素的 JSON 数组，每个元素按原文顺序对应一条字幕的最终译文。
 如果某条字幕需要多行显示，使用 \\n 分隔，如："第一行\\n第二行"
+{_OUTPUT_FORMAT}
 """

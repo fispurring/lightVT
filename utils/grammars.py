@@ -2,8 +2,9 @@
 
 import json
 import logging
+import re
 from typing import Dict, List, Any
-from .llm_utils import strip_thinking, strip_thinking_tags
+from .llm_utils import strip_translation_thinking
 
 logger = logging.getLogger(__name__)
 
@@ -12,7 +13,7 @@ logger = logging.getLogger(__name__)
 #
 # 用于:
 #   - 术语表提取 (extract_terms_from_chunk)
-#   - 字幕翻译 (translate_text / improve / review)
+#   - 字幕条数不匹配时的格式修复 (review)
 #
 JSON_STRING_ARRAY = r"""
 root ::= arr
@@ -41,29 +42,16 @@ ws ::= [ \n\t]*
 # ── JSON 数组 → 字幕 [[N]] 格式转换 ──────────────────────────────────
 
 def _decode_json_string_array(json_str: str) -> List[str]:
-    """从模型输出中恢复第一个 JSON 字符串数组。"""
-    decoder = json.JSONDecoder()
-    original = json_str.strip()
-    cleaned = strip_thinking(json_str).strip()
-
-    sources = [original, cleaned] if original.startswith("[") else [cleaned, original]
-    candidates = []
-    for source in sources:
-        if source not in candidates:
-            candidates.append(source)
-        candidates.extend(source[index:] for index, char in enumerate(source) if char == "[")
-
-    for candidate in candidates:
-        if not candidate:
-            continue
-        try:
-            value, _ = decoder.raw_decode(candidate)
-        except (json.JSONDecodeError, ValueError):
-            continue
-        if isinstance(value, list) and all(isinstance(item, str) for item in value):
-            return value
-
-    return []
+    """仅接受最终答案中的完整 JSON 数组，不从推理散文中搜索示例。"""
+    cleaned = strip_translation_thinking(json_str, skip_json_strings=True)
+    fenced = re.fullmatch(r'```(?:json)?\s*(.*?)\s*```', cleaned, re.DOTALL | re.IGNORECASE)
+    try:
+        value = json.loads(fenced.group(1) if fenced else cleaned)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        return []
+    return value
 
 
 def json_array_to_subtitle_format(
@@ -91,7 +79,10 @@ def json_array_to_subtitle_format(
         if i >= len(main_indices):
             break
         subtitle_id = full_context[main_indices[i]]['id']
-        cleaned_translation = strip_thinking_tags(translation)
+        cleaned_translation = strip_translation_thinking(translation)
+        if translation.strip() and not cleaned_translation:
+            logger.warning("字幕 %s 仅包含推理内容，需重新翻译", subtitle_id)
+            return ""
         result.append(f"[[{subtitle_id}]]")
         result.append(cleaned_translation)
 

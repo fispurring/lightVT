@@ -1,17 +1,26 @@
 from typing import Dict, List, Callable, Any, Optional, Tuple
 from service.translator import prompt
-import re
 from service.log import get_logger
 from service import localization
-from utils import strip_thinking
+from utils import settings
+from utils.llm_utils import completion_content, strip_translation_thinking
 
 logger = get_logger("LightVT")
+
+
+def _extract_translation(response: dict) -> str:
+    """纯文本没有 JSON 结构，需要独立推理字段或明确的译文边界。"""
+    content = completion_content(response)
+    message = response["choices"][0]["message"]
+    separated = message.get("reasoning_content") is not None or message.get("reasoning") is not None
+    return strip_translation_thinking(content, require_boundary=not separated)
+
 
 def translate_text(
     llm: Any,
     text: str,
     system_prompt: str,
-    max_tokens: int = 4096,
+    max_tokens: Optional[int] = None,
     temperature: float = 0.2,
     log_fn: Callable[[str], None] = print
 ) -> str:
@@ -27,11 +36,13 @@ def translate_text(
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
         ],
-        max_tokens=max_tokens,
+        max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
         temperature=temperature
     )
     
-    translated_text = response["choices"][0]["message"]["content"].strip()
+    translated_text = _extract_translation(response)
+    if not translated_text:
+        raise ValueError(localization.get("msg_translation_missing"))
     
     log_fn(localization.get("msg_translation_complete")
         .format(result_length=len(translated_text)))
@@ -44,7 +55,7 @@ def ask_for_recommendation(
         source_text:str,
         translated_text: str,
         target_lang: str, 
-        max_tokens: int = 8192, 
+        max_tokens: Optional[int] = None,
         temperature: float = 0.1, 
         log_fn: Callable[[str], None] = print) -> str:
     """改进翻译结果"""
@@ -56,14 +67,10 @@ def ask_for_recommendation(
             {"role": "system", "content": review_system_prompt},
             {"role": "user", "content": user_prompt}
         ],
-        max_tokens=max_tokens,
+        max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
         temperature=temperature
     )
-    # 目前仅返回原翻译结果
-    recommendation = response["choices"][0]["message"]["content"].strip()
-    
-    # 剥除可能的思考过程
-    recommendation = strip_thinking(recommendation)
+    recommendation = strip_translation_thinking(completion_content(response))
     
     log_fn(localization.get("msg_improvement_prompt_generated"))
     logger.info(f"改进建议提示词：{user_prompt}")
@@ -76,7 +83,7 @@ def improve_translation_with_recommendation(
         translated_text: str,
         recommendation: str,
         system_prompt: str,
-        max_tokens: int = 4096,
+        max_tokens: Optional[int] = None,
         temperature: float = 0.2,
         log_fn: Callable[[str], None] = print) -> str:
     """根据改进意见改进翻译"""
@@ -86,15 +93,12 @@ def improve_translation_with_recommendation(
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
         ],
-        max_tokens=max_tokens,
+        max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
         temperature=temperature,
 
     )
     
-    improved_translation = response["choices"][0]["message"]["content"].strip()
-    
-    # 剥除可能的思考过程
-    improved_translation = strip_thinking(improved_translation)
+    improved_translation = _extract_translation(response) or translated_text
     
     log_fn(localization.get("msg_translated_text_improved"))
     logger.info(f"改进翻译提示词：{user_prompt}")

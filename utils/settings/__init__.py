@@ -13,6 +13,8 @@ DEFAULT_CONFIG = {
     "last_source_lang": "auto",
     "last_target_lang": "zh-CN",
     "last_gpu_layers": -1,
+    "n_ctx": 16384,
+    "max_tokens": 8192,
     "window_geometry": "750x650",
     "appearance_mode": "系统",
     "reflection_enabled": True,
@@ -55,13 +57,18 @@ def _merge_configs(default: Dict[str, Any], loaded: Dict[str, Any]) -> Dict[str,
     """合并配置，确保所有默认键都存在"""
     return {**default, **loaded}
 
+def _valid_token_limit(key: str, value: Any) -> bool:
+    return key not in ("n_ctx", "max_tokens") or (type(value) is int and value > 0)
+
 def _validate_config(config: Dict[str, Any]) -> Dict[str, Any]:
     """验证并修复配置"""
     validated = DEFAULT_CONFIG.copy()
     
     for key, default_value in DEFAULT_CONFIG.items():
         if key in config:
-            if type(config[key]) == type(default_value):
+            if not _valid_token_limit(key, config[key]):
+                print(f"配置项 {key} 必须是正整数，使用默认值")
+            elif type(config[key]) == type(default_value):
                 validated[key] = config[key]
             else:
                 print(f"配置项 {key} 类型不匹配，使用默认值")
@@ -114,6 +121,9 @@ def set_value(key: str, value: Any) -> bool:
     _ensure_initialized()
     
     if key in DEFAULT_CONFIG:
+        if not _valid_token_limit(key, value):
+            print(f"警告: {key} 必须是正整数")
+            return False
         # 类型检查
         expected_type = type(DEFAULT_CONFIG[key])
         if expected_type != type(None) and not isinstance(value, expected_type):
@@ -135,6 +145,9 @@ def update_values(updates: Dict[str, Any]) -> bool:
     valid_updates = {}
     for key, value in updates.items():
         if key in DEFAULT_CONFIG:
+            if not _valid_token_limit(key, value):
+                print(f"警告: {key} 必须是正整数，跳过")
+                continue
             expected_type = type(DEFAULT_CONFIG[key])
             if expected_type != type(None) and not isinstance(value, expected_type):
                 print(f"警告: {key} 类型不匹配，跳过")
@@ -245,6 +258,14 @@ def set_gpu_layers(layers: int) -> bool:
     """设置GPU层数"""
     return set_value("last_gpu_layers", layers)
 
+def get_n_ctx() -> int:
+    """获取模型上下文窗口大小"""
+    return get_value("n_ctx")
+
+def get_max_tokens() -> int:
+    """获取单次生成的最大 Token 数"""
+    return get_value("max_tokens")
+
 def get_window_geometry() -> str:
     """获取窗口几何信息"""
     return get_value("window_geometry", "750x650")
@@ -330,6 +351,7 @@ __all__ = [
     'get_source_language', 'set_source_language',
     'get_target_language', 'set_target_language',
     'get_gpu_layers', 'set_gpu_layers',
+    'get_n_ctx', 'get_max_tokens',
     'get_window_geometry', 'set_window_geometry',
     'get_appearance_mode', 'set_appearance_mode',
     'create_backup', 'restore_from_backup',
