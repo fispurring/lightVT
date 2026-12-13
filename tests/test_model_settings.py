@@ -27,12 +27,26 @@ class ModelSettingsTest(unittest.TestCase):
         self.addCleanup(state.stop)
 
     def test_old_or_invalid_config_uses_defaults(self):
-        for config in ({}, {"n_ctx": 0, "max_tokens": -1}, {"n_ctx": True, "max_tokens": "4096"}):
+        for config in ({}, {"n_ctx": -1, "max_tokens": -2}, {"n_ctx": True, "max_tokens": "4096"}):
             with self.subTest(config=config):
                 self.path.write_text(json.dumps(config), encoding="utf-8")
                 settings.initialize()
-                self.assertEqual(settings.get_n_ctx(), 16384)
+                self.assertEqual(settings.get_n_ctx(), 32768)
                 self.assertEqual(settings.get_max_tokens(), 16384)
+
+    def test_unlimited_settings_round_trip(self):
+        self.assertTrue(settings.update_values({"n_ctx": 4096, "max_tokens": 512}))
+        self.assertTrue(settings.set_value("n_ctx", 0))
+        self.assertTrue(settings.update_values({"max_tokens": -1}))
+        self.assertTrue(settings.save())
+        settings.reload()
+        with patch.object(llm_helper, "Llama") as model:
+            llm_helper.create_llm("model.gguf")
+            self.assertEqual(model.call_args.kwargs["n_ctx"], 0)
+        llm = Mock()
+        llm.create_chat_completion.return_value = {"choices": [{"message": {"content": "[]"}}]}
+        ai_generator._create_chat_completion("Extract", llm)
+        self.assertEqual(llm.create_chat_completion.call_args.kwargs["max_tokens"], -1)
 
     def test_thinking_is_a_persisted_boolean_independent_of_reflection(self):
         for config in ({}, {"thinking_enabled": "false"}, {"thinking_enabled": 1}):
@@ -127,6 +141,11 @@ class ModelSettingsTest(unittest.TestCase):
                 self.assertNotIn("可以先思考", user["content"])
                 if i in (0, 1, 7):
                     self.assertEqual(request.kwargs.get("grammar") is None, enabled)
+
+    def test_zero_output_limit_is_also_unlimited(self):
+        self.assertTrue(settings.set_value("max_tokens", 0))
+        settings.reload()
+        self.assertEqual(settings.get_max_tokens(), 0)
 
     def test_persisted_limits_apply_to_model_and_requests(self):
         settings.update_values({"n_ctx": 12288, "max_tokens": 2048})

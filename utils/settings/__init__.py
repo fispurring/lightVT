@@ -13,7 +13,7 @@ DEFAULT_CONFIG = {
     "last_source_lang": "auto",
     "last_target_lang": "zh-CN",
     "last_gpu_layers": -1,
-    "n_ctx": 16384,
+    "n_ctx": 32768,
     "max_tokens": 16384,
     "thinking_enabled": False,
     "window_geometry": "750x650",
@@ -58,8 +58,10 @@ def _merge_configs(default: Dict[str, Any], loaded: Dict[str, Any]) -> Dict[str,
     """合并配置，确保所有默认键都存在"""
     return {**default, **loaded}
 
+_TOKEN_MINIMUMS = {"n_ctx": 0, "max_tokens": -1}
+
 def _valid_token_limit(key: str, value: Any) -> bool:
-    return key not in ("n_ctx", "max_tokens") or (type(value) is int and value > 0)
+    return key not in _TOKEN_MINIMUMS or (type(value) is int and value >= _TOKEN_MINIMUMS[key])
 
 def _validate_config(config: Dict[str, Any]) -> Dict[str, Any]:
     """验证并修复配置"""
@@ -68,7 +70,7 @@ def _validate_config(config: Dict[str, Any]) -> Dict[str, Any]:
     for key, default_value in DEFAULT_CONFIG.items():
         if key in config:
             if not _valid_token_limit(key, config[key]):
-                print(f"配置项 {key} 必须是正整数，使用默认值")
+                print(f"配置项 {key} 必须是大于或等于 {_TOKEN_MINIMUMS[key]} 的整数，使用默认值")
             elif type(config[key]) == type(default_value):
                 validated[key] = config[key]
             else:
@@ -123,7 +125,7 @@ def set_value(key: str, value: Any) -> bool:
     
     if key in DEFAULT_CONFIG:
         if not _valid_token_limit(key, value):
-            print(f"警告: {key} 必须是正整数")
+            print(f"警告: {key} 必须是大于或等于 {_TOKEN_MINIMUMS[key]} 的整数")
             return False
         # 类型检查
         expected_type = type(DEFAULT_CONFIG[key])
@@ -147,7 +149,7 @@ def update_values(updates: Dict[str, Any]) -> bool:
     for key, value in updates.items():
         if key in DEFAULT_CONFIG:
             if not _valid_token_limit(key, value):
-                print(f"警告: {key} 必须是正整数，跳过")
+                print(f"警告: {key} 必须是大于或等于 {_TOKEN_MINIMUMS[key]} 的整数，跳过")
                 continue
             expected_type = type(DEFAULT_CONFIG[key])
             if expected_type != type(None) and not isinstance(value, expected_type):
@@ -260,11 +262,11 @@ def set_gpu_layers(layers: int) -> bool:
     return set_value("last_gpu_layers", layers)
 
 def get_n_ctx() -> int:
-    """获取模型上下文窗口大小"""
+    """获取上下文窗口大小，0 表示使用模型的训练上下文长度"""
     return get_value("n_ctx")
 
 def get_max_tokens() -> int:
-    """获取单次生成的最大 Token 数"""
+    """获取单次生成上限，-1 或 0 表示使用剩余上下文容量"""
     return get_value("max_tokens")
 
 def get_thinking_enabled() -> bool:
