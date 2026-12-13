@@ -102,6 +102,8 @@
     "msg_translation_retrying": "正在重試目前區塊（1/1）...",
     "msg_translation_retry_success": "重試成功，譯文長度：{result_length} 個字元",
     "msg_translation_retry_failed": "重試失敗：{reason}。已停止翻譯，未寫入輸出檔案。",
+    "msg_subtitle_retry_failed": "警告：第 {chunk_index} 塊重試失敗：{reason}。字幕 {subtitle_ids} 已標記為翻譯缺失。",
+    "log_missing_subtitle_chunks": "有 {count} 個區塊需要補譯，區塊編號 (字幕編號)：{chunks}",
     "msg_translation_missing": "(翻譯缺失)",
     "log_processing_stopped": "收到停止信號，翻譯已取消",
     "log_reading_subtitle_file": "正在讀取字幕文件: ",

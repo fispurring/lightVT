@@ -223,6 +223,7 @@ def translate_srt_text(
 
         # 翻译每个块
         translated_subtitles = []
+        failed_chunks = []
         for i, chunk in enumerate(chunks):
             if stop_event and stop_event.is_set():
                 log_fn(localization.get("log_received_stop_signal"))
@@ -273,13 +274,23 @@ def translate_srt_text(
                 log_fn(localization.get("log_processing_stopped"))
                 return False
 
-            translated_text = llm_helper.subtitle.review_translation(
-                llm,
-                chunk,
-                translated_text,
-                system_prompt,
-                log_fn=log_fn, glossary_prompt=glossary_prompt
-            )
+            try:
+                translated_text = llm_helper.subtitle.review_translation(
+                    llm,
+                    chunk,
+                    translated_text,
+                    system_prompt,
+                    log_fn=log_fn, glossary_prompt=glossary_prompt
+                )
+            except TranslationError as error:
+                main_chunk = chunk["main"]
+                subtitle_ids = main_chunk[0]["id"]
+                if len(main_chunk) > 1:
+                    subtitle_ids += f"-{main_chunk[-1]['id']}"
+                failed_chunks.append(f"{i + 1} ({subtitle_ids})")
+                log_fn(localization.get("msg_subtitle_retry_failed").format(
+                    chunk_index=i + 1, subtitle_ids=subtitle_ids, reason=error))
+                translated_text = ""
 
             # 应用翻译结果
             translated_chunk = apply_translation_to_chunk(
@@ -304,11 +315,11 @@ def translate_srt_text(
 
         log_fn(localization.get("log_translation_completed").format(
             output_path=output_path))
+        if failed_chunks:
+            log_fn(localization.get("log_missing_subtitle_chunks").format(
+                count=len(failed_chunks), chunks=", ".join(failed_chunks)))
         return True
 
-    except TranslationError as error:
-        log_fn(localization.get("msg_translation_retry_failed").format(reason=error))
-        return False
     except Exception as e:
         log_fn(localization.get("log_translation_error").format(
             error_message=str(e), traceback=traceback.format_exc()))

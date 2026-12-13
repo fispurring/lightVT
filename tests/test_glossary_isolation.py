@@ -215,22 +215,38 @@ class GlossaryIsolationTest(unittest.TestCase):
                 self.assertFalse(any("翻译完成!" in message for message in self.logs))
                 self.assertIn("丹", self.output.read_text(encoding="utf-8"))
 
-    def test_failed_review_stops_without_overwriting_existing_file(self):
-        self.output.write_text("已有译文", encoding="utf-8")
+    def test_failed_review_marks_only_failed_chunk_and_continues(self):
+        source = subtitles("Hello", "there", "Dan", "Alice", "Goodbye").replace(
+            "5\n00:00:00,000 --> 00:00:01,000", "15\n00:00:08,000 --> 00:00:09,000")
+        truncated = completion('["未完成')
+        truncated["choices"][0]["finish_reason"] = "length"
         for retry in ('[]', '["丹"]', '["丹", ""]'):
             with self.subTest(retry=retry), patch.object(translator.llm_helper.subtitle, "LlamaGrammar"):
                 self.logs.clear()
                 self.model.reset_mock()
-                self.model.create_chat_completion.side_effect = [completion(""), completion(retry)]
-                result = translator.translate_srt_text(
-                    subtitles("Dan", "Alice"), str(self.output), "model.gguf", "英语", "中文（简体）",
-                    user_terms={"Dan": "丹"}, reflection_enabled=False, log_fn=self.logs.append
-                )
-                self.assertFalse(result)
-                self.assertEqual(len(prompts(self.model)), 2)
-                self.assertIn("重试失败", self.logs[-1])
-                self.assertFalse(any("翻译完成" in message for message in self.logs))
-                self.assertEqual(self.output.read_text(encoding="utf-8"), "已有译文")
+                self.model.create_chat_completion.side_effect = [
+                    completion('["你好", "呀"]'), truncated, completion(retry), completion('["再见"]')
+                ]
+                self.translate(source, chunk_size=2, user_terms={"Dan": "丹"}, reflection_enabled=False)
+                self.assertEqual(len(prompts(self.model)), 4)
+                expected = translator.parse_srt(source)
+                for item, text in zip(expected, ["你好", "呀", "(翻译缺失)", "(翻译缺失)", "再见"]):
+                    item["text"] = text
+                self.assertEqual(translator.parse_srt(self.output.read_text(encoding="utf-8")), expected)
+                self.assertTrue(any("重试失败" in message and "3-4" in message for message in self.logs))
+                self.assertIn("2 (3-4)", self.logs[-1])
+                self.assertFalse(any("已停止翻译" in message for message in self.logs))
+
+    def test_failed_reviews_summarize_real_ids_including_last_chunk(self):
+        source = subtitles("Dan", "Alice", "Bye").replace("3\n00:", "17\n00:")
+        self.model.create_chat_completion.side_effect = [
+            completion('["丹"]'), completion("not JSON"), completion(""), completion("[]")
+        ]
+        with patch.object(translator.llm_helper.subtitle, "LlamaGrammar"):
+            self.translate(source, chunk_size=2, user_terms={"Dan": "丹"}, reflection_enabled=False)
+        self.assertEqual(self.output.read_text(encoding="utf-8").count("(翻译缺失)"), 3)
+        self.assertIn("1 (1-2)", self.logs[-1])
+        self.assertIn("2 (17)", self.logs[-1])
 
     def test_plain_text_retries_once_with_same_glossary(self):
         source = self.root / "story.txt"

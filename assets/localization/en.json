@@ -102,6 +102,8 @@
     "msg_translation_retrying": "Retrying the current chunk (1/1)...",
     "msg_translation_retry_success": "Retry succeeded. Translation length: {result_length} characters",
     "msg_translation_retry_failed": "Retry failed: {reason}. Translation stopped without writing the output file.",
+    "msg_subtitle_retry_failed": "Warning: Retry failed for chunk {chunk_index}: {reason}. Subtitles {subtitle_ids} were marked as missing translations.",
+    "log_missing_subtitle_chunks": "Chunks needing translation: {count}. Chunk number (subtitle IDs): {chunks}",
     "msg_translation_missing": "(Translation missing)",
     "log_processing_stopped": "Received stop signal, translation has been cancelled",
     "log_reading_subtitle_file": "Reading subtitle file: ",
