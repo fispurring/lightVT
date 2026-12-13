@@ -15,6 +15,7 @@ DEFAULT_CONFIG = {
     "last_gpu_layers": -1,
     "n_ctx": 16384,
     "max_tokens": 8192,
+    "thinking_enabled": False,
     "window_geometry": "750x650",
     "appearance_mode": "系统",
     "reflection_enabled": True,
@@ -266,6 +267,14 @@ def get_max_tokens() -> int:
     """获取单次生成的最大 Token 数"""
     return get_value("max_tokens")
 
+def get_thinking_enabled() -> bool:
+    """模型生成时的思考模式，与译后反思独立。"""
+    return get_value("thinking_enabled", False)
+
+def set_thinking_enabled(enabled: bool) -> bool:
+    """保存支持思考模式的模型共用的开关。"""
+    return set_value("thinking_enabled", enabled)
+
 def get_window_geometry() -> str:
     """获取窗口几何信息"""
     return get_value("window_geometry", "750x650")
@@ -352,6 +361,7 @@ __all__ = [
     'get_target_language', 'set_target_language',
     'get_gpu_layers', 'set_gpu_layers',
     'get_n_ctx', 'get_max_tokens',
+    'get_thinking_enabled', 'set_thinking_enabled',
     'get_window_geometry', 'set_window_geometry',
     'get_appearance_mode', 'set_appearance_mode',
     'create_backup', 'restore_from_backup',

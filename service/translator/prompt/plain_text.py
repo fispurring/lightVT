@@ -1,7 +1,7 @@
 from typing import Dict, List, Callable, Any, Optional, Tuple, Any
 from service import localization
 
-_OUTPUT_FORMAT = "可以先思考。请将最终译文放在 <translation> 和 </translation> 之间，标签内只写译文，保留原文分段。"
+_OUTPUT_FORMAT = "请将最终译文放在 <translation> 和 </translation> 之间，标签内只写译文，保留原文分段。"
 
 def generate_system_prompt(source_lang: str, target_lang: str) -> str:
     """生成纯文本翻译系统提示"""
@@ -15,7 +15,7 @@ def generate_system_prompt(source_lang: str, target_lang: str) -> str:
     
     return f"""你是一个专业的文本翻译专家。{translate_lang}。
 重要规则：
-1. 可以先思考，最终译文不包含分析、解释或注释
+1. 最终译文不包含分析、解释或注释
 2. 保持原文的格式和语气，确保翻译自然流畅
 3. 如果遇到歌词，请直接翻译，不要用星号或其他符号替代
 4. 保持歌词的音乐符号 ♪

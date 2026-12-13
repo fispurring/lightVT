@@ -1,7 +1,8 @@
+import json
 from typing import Dict, List, Callable, Any, Optional, Tuple, Any
 from service import localization
 
-_OUTPUT_FORMAT = "可以先思考。请将最终的 JSON 字符串数组放在 <translation> 和 </translation> 之间，标签内只写数组。"
+_OUTPUT_FORMAT = "请将最终的 JSON 字符串数组放在 <translation> 和 </translation> 之间，标签内只写数组。"
 
 def generate_system_prompt(source_lang: str, target_lang: str) -> str:
     """生成系统提示"""
@@ -16,7 +17,7 @@ def generate_system_prompt(source_lang: str, target_lang: str) -> str:
     return f"""你是一个专业的字幕翻译专家。{translate_lang}。
 
 重要规则：
-1. 可以先思考，最终译文不包含分析、解释或注释
+1. 最终译文不包含分析、解释或注释
 2. 保持原文的格式和语气，确保翻译自然流畅
 3. 如果遇到歌词，请直接翻译，不要用星号或其他符号替代
 4. 保持歌词的音乐符号 ♪
@@ -97,8 +98,8 @@ def generate_recommendation_system_prompt(target_lang: str) -> str:
 """
 
 def parse_chunk(chunk: List[Dict]) -> str:
-    """将字幕块转换为字符串"""
-    return "\n".join([f"[[{s['id']}]]\n{s['text']}" for i, s in enumerate(chunk)])
+    """每个编号占一行，转义字幕内部的换行，防止模型把多行拆成多条。"""
+    return "\n".join(f"[[{s['id']}]] {json.dumps(s['text'], ensure_ascii=False)}" for s in chunk)
 
 def generate_translation_prompt(
     context_chunk: List[Dict], main_indices: List[int], *, glossary_prompt: str = ""
@@ -118,12 +119,7 @@ def generate_translation_prompt(
             context_lines.append(s)
             
     # 构建上下文文本
-    context_text = parse_chunk([v for i,v in enumerate(context_chunk) if i not in main_indices])
-    
-    target_text = parse_chunk([context_chunk[i] for i in main_indices])
-
-    
-    # 构建目标翻译文本
+    context_text = parse_chunk(context_lines)
     target_text = parse_chunk(target_lines)
     
     # 计算信息
@@ -144,7 +140,8 @@ def generate_translation_prompt(
 
 【输出要求】
 1. 使用上下文理解语境和情感色彩，但不要翻译上下文
-2. 每个编号及编号下面的内容算一条字幕，输出数量必须和翻译目标一致
+2. 逐个编号翻译。每个编号下的所有行必须完整译在同一个数组元素里，不要把一条字幕拆到下一个元素，也不要合并相邻编号。
+   方括号内的音效和说话人说明也要翻译，保留成对的方括号。
 3. 术语表中的术语请严格按照对应关系翻译
 
 【重要指令】
@@ -157,7 +154,7 @@ def generate_translation_prompt(
    每个元素按顺序对应一条字幕的译文
    如果某条字幕需要多行显示，使用 \\n 分隔，如："第一行\\n第二行"
 
-{_OUTPUT_FORMAT}"""
+最终答案仅包含 {expected_count} 条译文的 JSON 字符串数组，不加外层标签，不得包含空白条目。"""
 
 def generate_recommendation_prompt(
     context_chunk: List[Dict], main_indices: List[int], translated_text: str, *, glossary_prompt: str = ""
@@ -210,7 +207,7 @@ def generate_review_translation_prompt(
 
 【输出要求】
 1. 新译文每条字幕必须与原文严格对应
-2. 本次直接返回 JSON 字符串数组，不加外层标签
+2. 最终答案为 JSON 字符串数组，不加外层标签
 3. 如提供了术语表，重译时必须使用其中指定的译法
 
 【重要】格式要求：

@@ -1,6 +1,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 
 LIGHTVT_ROOT = Path(__file__).resolve().parents[1]
@@ -8,6 +9,7 @@ if str(LIGHTVT_ROOT) not in sys.path:
     sys.path.insert(0, str(LIGHTVT_ROOT))
 
 from service.translator.prompt import subtitle as subtitle_prompt
+from service import llm as model_service
 from utils.grammars import json_array_to_subtitle_format
 
 
@@ -19,7 +21,34 @@ class SubtitleThinkingCleanupTest(unittest.TestCase):
         ]
         self.main_indices = [0, 1]
 
-    def test_subtitle_prompts_allow_reasoning_before_final_array(self):
+    def test_template_switch_tracks_each_request_and_preserves_custom_handlers(self):
+        llm = Mock(chat_handler=None, chat_format="chat_template.default", metadata={})
+        llm.metadata["tokenizer.chat_template"] = (
+            "{{ bos_token }}{{ enable_thinking }} {{ thinking }} {{ enable_reasoning }} "
+            "{{ reasoning_effort }}{{ eos_token }}"
+        )
+        llm.token_bos.return_value = -1
+        llm.token_eos.return_value = 42
+        llm.detokenize.return_value = b"<end>"
+        with patch.object(model_service.Jinja2ChatFormatter, "to_chat_handler", lambda formatter: formatter):
+            for enabled in (False, True, False):
+                with patch.object(model_service.settings, "get_thinking_enabled", return_value=enabled):
+                    model_service.chat_completion(llm, "Translate", "Hi", temperature=0.2)
+                    expected = "True True True high<end>" if enabled else "False False False low<end>"
+                    self.assertEqual(llm.chat_handler(messages=[]).prompt, expected)
+        custom = llm.chat_handler = Mock()
+        model_service.chat_completion(llm, "Translate", "Hi", temperature=0.2)
+        self.assertIs(llm.chat_handler, custom)
+
+    def test_fixed_thinking_prefix_is_closed_only_when_disabled(self):
+        template = "assistant{% if add_generation_prompt %}<think>{% endif %}"
+        self.assertTrue(model_service._supports_thinking(template))
+        formatter = model_service._ThinkingFormatter(template=template, bos_token="", eos_token="")
+        for enabled in (True, False):
+            with patch.object(model_service.settings, "get_thinking_enabled", return_value=enabled):
+                self.assertEqual("</think>" in formatter(messages=[]).prompt, not enabled)
+
+    def test_subtitle_prompts_match_their_output_formats(self):
         translation_prompt = subtitle_prompt.generate_translation_prompt(
             self.context, self.main_indices
         )
@@ -33,9 +62,17 @@ class SubtitleThinkingCleanupTest(unittest.TestCase):
         for generated_prompt in (translation_prompt, review_prompt, improved_prompt):
             self.assertNotIn("/nothink", generated_prompt)
             self.assertNotIn("/no_think", generated_prompt)
-        for generated_prompt in (translation_prompt, improved_prompt):
-            self.assertIn("<translation>", generated_prompt)
-            self.assertIn("</translation>", generated_prompt)
+        for generated_prompt in (translation_prompt, review_prompt):
+            self.assertNotIn("<translation>", generated_prompt)
+            self.assertNotIn("可以先思考", generated_prompt)
+        self.assertIn("<translation>", improved_prompt)
+        self.assertIn("</translation>", improved_prompt)
+
+    def test_multiline_subtitle_is_a_single_numbered_string(self):
+        lines = [{"id": "71", "text": 'Hello\n"世界"'}]
+        for message in (subtitle_prompt.generate_translation_prompt(lines, [0]),
+                        subtitle_prompt.generate_review_translation_prompt(lines, [0], "")):
+            self.assertIn(r'[[71]] "Hello\n\"世界\""', message.splitlines())
 
     def test_subtitle_prompts_do_not_include_placeholder_translation_examples(self):
         prompts = [
@@ -60,6 +97,13 @@ class SubtitleThinkingCleanupTest(unittest.TestCase):
         )
 
         self.assertEqual(result, "[[10]]\nHello\n[[11]]\nWorld")
+
+    def test_extra_translation_is_not_silently_truncated(self):
+        with self.assertLogs("utils.grammars", level="WARNING"):
+            result = json_array_to_subtitle_format(
+                '["context", "Hello", "World"]', self.context, self.main_indices
+            )
+        self.assertEqual(result, "")
 
     def test_only_decodes_the_final_translation_block(self):
         result = json_array_to_subtitle_format(

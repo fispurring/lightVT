@@ -2,13 +2,14 @@ from typing import Dict, List, Callable, Any, Optional, Tuple, Any
 from service.translator import prompt
 from service.log import get_logger
 from service import localization
-from llama_cpp import Llama, LlamaGrammar
-from utils import JSON_STRING_ARRAY, json_array_to_subtitle_format
-from utils import settings
+from llama_cpp import LlamaGrammar
+from utils.grammars import json_array_to_subtitle_format, subtitle_array_grammar
+from service.llm import chat_completion
 from utils.llm_utils import completion_content, strip_translation_thinking
 from .errors import TranslationError
 
 logger = get_logger("LightVT")
+
 
 def prepare_text_for_translation(chunk: List[Dict[str, str]]) -> str:
     """准备要翻译的字幕块文本"""
@@ -76,13 +77,9 @@ def translate_text(
         full_context, main_indices, glossary_prompt=glossary_prompt
     )
     
-    response = llm.create_chat_completion(
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt}
-        ],
-        max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
-        temperature=temperature,
+    response = chat_completion(
+        llm, system_prompt, user_prompt, max_tokens=max_tokens, temperature=temperature,
+        grammar=LlamaGrammar.from_string(subtitle_array_grammar(len(main_indices)), verbose=False),
     )
     
     logger.info(f"翻译提示词:\n{user_prompt}")
@@ -113,13 +110,8 @@ def ask_for_recommendation(
     user_prompt = prompt.subtitle.generate_recommendation_prompt(
         full_context, main_indices, translated_text, glossary_prompt=glossary_prompt
     )
-    response = llm.create_chat_completion(
-        messages=[
-            {"role": "system", "content": review_system_prompt},
-            {"role": "user", "content": user_prompt}
-        ],
-        max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
-        temperature=temperature
+    response = chat_completion(
+        llm, review_system_prompt, user_prompt, max_tokens=max_tokens, temperature=temperature,
     )
     recommendation = strip_translation_thinking(completion_content(response))
     
@@ -146,13 +138,8 @@ def improve_translation_with_recommendation(
     user_prompt = prompt.subtitle.generate_improved_translation_prompt_with_recommendation(
         full_context, main_indices, translated_text, recommendation, glossary_prompt=glossary_prompt
     )
-    response = llm.create_chat_completion(
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt}
-        ],
-        max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
-        temperature=temperature,
+    response = chat_completion(
+        llm, system_prompt, user_prompt, max_tokens=max_tokens, temperature=temperature,
     )
     
     improved_json = completion_content(response)
@@ -193,14 +180,9 @@ def review_translation(
             full_context, main_indices, translated_text, glossary_prompt=glossary_prompt
         )
         logger.info(f"review改进翻译提示词：{user_prompt}")
-        response = llm.create_chat_completion(
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt}
-            ],
-            max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
-            temperature=temperature,
-            grammar=LlamaGrammar.from_string(JSON_STRING_ARRAY),
+        response = chat_completion(
+            llm, system_prompt, user_prompt, max_tokens=max_tokens, temperature=temperature,
+            grammar=LlamaGrammar.from_string(subtitle_array_grammar(len(main_indices)), verbose=False),
         )
         
         improved_translation = _read_translation(response, full_context, main_indices)

@@ -7,19 +7,15 @@ import threading
 from typing import Dict, List, Set, Tuple, Optional, Callable
 from dataclasses import dataclass
 from service import log,localization
+from service.llm import chat_completion
+from utils.llm_utils import completion_content, strip_thinking_tags
 from llama_cpp import Llama, LlamaGrammar
 from utils import settings
 from utils import strip_thinking, extract_quoted_strings, extract_markdown_list_terms, JSON_STRING_ARRAY, JSON_STRING_OBJECT
 
 logger = log.get_logger("AIGlossaryGenerator")
 
-# System prompt 强制约束模型只输出 JSON，禁止思考过程、分析、markdown 代码块等
-JSON_ONLY_SYSTEM_PROMPT = (
-    "You are a JSON-only output assistant. "
-    "NEVER output thinking process, analysis, reasoning steps, markdown code blocks, "
-    "explanations, or any text outside the requested JSON. "
-    "Output ONLY the raw JSON array/object, without any surrounding text, labels, or formatting."
-)
+JSON_ONLY_SYSTEM_PROMPT = "最终答案只能包含要求的 JSON 数组或对象，不加说明或 Markdown 标记。"
 
 @dataclass
 class ExtractionConfig:
@@ -39,19 +35,8 @@ def _create_chat_completion(
 ) -> str:
     """🔥 内部翻译函数（支持可选 system prompt 和 Grammar）"""
     try:
-        messages = []
-        if system_prompt:
-            messages.append({"role": "system", "content": system_prompt})
-        messages.append({"role": "user", "content": prompt})
-        kwargs = {
-            "messages": messages,
-            "temperature": 0.1,
-            "max_tokens": settings.get_max_tokens(),
-        }
-        if grammar:
-            kwargs["grammar"] = grammar
-        response = llm.create_chat_completion(**kwargs)
-        return response["choices"][0]["message"]["content"].strip()
+        response = chat_completion(llm, system_prompt, prompt, temperature=0.1, grammar=grammar)
+        return strip_thinking_tags(completion_content(response), skip_json_strings=True)
     except Exception as e:
         logger.error(f"文本生成失败: {e}")
         raise e
@@ -275,7 +260,7 @@ def extract_terms_from_chunk(
 - 最多提取{config.max_terms_per_chunk}个最重要的术语
 
 【输出格式 - 严格约束】
-- 只输出 JSON 数组，禁止输出思考过程、分析步骤、解释说明
+- 最终答案仅包含 JSON 数组，不加解释说明
 - 禁止输出 markdown 代码围栏（如 ```json）
 - 禁止输出任何 JSON 之外的文本
 - 示例：["term1", "term2", "term3"]
@@ -283,7 +268,7 @@ def extract_terms_from_chunk(
 【文本内容】
 {chunk}
 
-请直接输出 JSON 数组：
+请以 JSON 数组作答：
 """
     try:
         # 🔥 使用内部翻译函数，传入 Grammar 强制 JSON 数组输出

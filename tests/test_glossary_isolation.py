@@ -215,6 +215,25 @@ class GlossaryIsolationTest(unittest.TestCase):
                 self.assertFalse(any("翻译完成!" in message for message in self.logs))
                 self.assertIn("丹", self.output.read_text(encoding="utf-8"))
 
+    def test_subtitle_generation_and_retry_require_one_string_per_target(self):
+        truncated = completion('["未完成')
+        truncated["choices"][0]["finish_reason"] = "length"
+        self.model.create_chat_completion.side_effect = [
+            truncated, completion('["丹", "来了"]'), completion('["再见"]')
+        ]
+        with patch.object(translator.llm_helper.subtitle, "LlamaGrammar") as grammar, \
+                patch.object(translator.utils.settings, "get_thinking_enabled", return_value=False):
+            self.translate(subtitles("Dan", "arrived", "Bye"), chunk_size=2, context_size=1,
+                           user_terms={"Dan": "丹"}, reflection_enabled=False)
+        self.assertEqual(grammar.from_string.call_count, 3)
+        for request, rule, count in zip(self.model.create_chat_completion.call_args_list,
+                                        grammar.from_string.call_args_list, (2, 2, 1)):
+            self.assertIs(request.kwargs["grammar"], grammar.from_string.return_value)
+            root = rule.args[0].strip().splitlines()[0]
+            self.assertEqual(root.count("string"), count)
+            self.assertNotIn("?", root)
+        self.assertNotIn("(翻译缺失)", self.output.read_text(encoding="utf-8"))
+
     def test_failed_review_marks_only_failed_chunk_and_continues(self):
         source = subtitles("Hello", "there", "Dan", "Alice", "Goodbye").replace(
             "5\n00:00:00,000 --> 00:00:01,000", "15\n00:00:08,000 --> 00:00:09,000")

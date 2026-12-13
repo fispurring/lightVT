@@ -2,7 +2,7 @@ from typing import Dict, List, Callable, Any, Optional, Tuple
 from service.translator import prompt
 from service.log import get_logger
 from service import localization
-from utils import settings
+from service.llm import chat_completion
 from utils.llm_utils import completion_content, strip_translation_thinking
 from .errors import TranslationError
 
@@ -33,13 +33,8 @@ def translate_text(
     
     user_prompt = prompt.plain_text.generate_translation_prompt(text, glossary_prompt=glossary_prompt)
     
-    response = llm.create_chat_completion(
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt}
-        ],
-        max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
-        temperature=temperature
+    response = chat_completion(
+        llm, system_prompt, user_prompt, max_tokens=max_tokens, temperature=temperature,
     )
     
     translated_text = _extract_translation(response)
@@ -65,13 +60,8 @@ def ask_for_recommendation(
     user_prompt = prompt.plain_text.generate_recommendation_prompt(
         source_text, translated_text, glossary_prompt=glossary_prompt
     )
-    response = llm.create_chat_completion(
-        messages=[
-            {"role": "system", "content": review_system_prompt},
-            {"role": "user", "content": user_prompt}
-        ],
-        max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
-        temperature=temperature
+    response = chat_completion(
+        llm, review_system_prompt, user_prompt, max_tokens=max_tokens, temperature=temperature,
     )
     recommendation = strip_translation_thinking(completion_content(response))
     
@@ -94,14 +84,8 @@ def improve_translation_with_recommendation(
     user_prompt = prompt.plain_text.generate_improved_translation_prompt_with_recommendation(
         source_text, translated_text, recommendation, glossary_prompt=glossary_prompt
     )
-    response = llm.create_chat_completion(
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt}
-        ],
-        max_tokens=settings.get_max_tokens() if max_tokens is None else max_tokens,
-        temperature=temperature,
-
+    response = chat_completion(
+        llm, system_prompt, user_prompt, max_tokens=max_tokens, temperature=temperature,
     )
     
     improved_translation = _extract_translation(response) or translated_text

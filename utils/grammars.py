@@ -13,15 +13,27 @@ logger = logging.getLogger(__name__)
 #
 # 用于:
 #   - 术语表提取 (extract_terms_from_chunk)
-#   - 字幕条数不匹配时的格式修复 (review)
 #
-JSON_STRING_ARRAY = r"""
-root ::= arr
-arr  ::= "[" ws (string (ws "," ws string)*)? ws "]"
-string ::= "\"" char* "\""
-char ::= [^"\\\n] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F])
+_ARRAY_RULES = r"""
+char ::= [^"\\\x00-\x1f] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F])
 ws ::= [ \n\t]*
 """
+
+JSON_STRING_ARRAY = r"""
+root ::= "[" ws (string (ws "," ws string)*)? ws "]"
+string ::= "\"" char* "\""
+""" + _ARRAY_RULES
+
+
+def subtitle_array_grammar(count: int) -> str:
+    """每条目标字幕必须对应一个非空字符串，参考上下文不计入条数。"""
+    if count < 1:
+        raise ValueError("字幕条数必须大于零")
+    items = ' ws "," ws '.join(["string"] * count)
+    return rf"""
+root ::= "[" ws {items} ws "]"
+string ::= "\"" char+ "\""
+""" + _ARRAY_RULES
 
 # ── JSON 字符串对象 Grammar ──────────────────────────────────────────
 # 输出格式: {"term1": "translation1", "term2": "translation2"}
@@ -74,10 +86,12 @@ def json_array_to_subtitle_format(
         logger.warning("未能从 LLM 输出恢复 JSON 字符串数组，返回空翻译")
         return ""
 
+    if len(translations) > len(main_indices):
+        logger.warning("译文条数 %d 超过目标条数 %d，需重新翻译", len(translations), len(main_indices))
+        return ""
+
     result = []
     for i, translation in enumerate(translations):
-        if i >= len(main_indices):
-            break
         subtitle_id = full_context[main_indices[i]]['id']
         cleaned_translation = strip_translation_thinking(translation)
         if not cleaned_translation:

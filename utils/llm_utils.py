@@ -16,7 +16,13 @@ def completion_content(response: dict) -> str:
     if choice.get("finish_reason") == "length":
         logger.warning("模型输出达到长度上限，未获得完整答复")
         return ""
-    return choice["message"].get("content") or ""
+    content = choice["message"].get("content") or ""
+    # Gemma 和 Harmony 模板可用独立通道而非 <think> 标记推理过程。
+    if content.lstrip().startswith("<|channel>thought"):
+        return content.partition("<channel|>")[2].strip()
+    if content.lstrip().startswith("<|channel|>"):
+        return content.partition("<|channel|>final<|message|>")[2].strip()
+    return content
 
 
 def strip_thinking_tags(response: str, *, skip_json_strings: bool = False) -> str:
