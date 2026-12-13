@@ -65,6 +65,7 @@ class LightVTGUI:
             'appearance_mode': self.appearance_mode,
             'model_path': self.model_var.get(),
             'gpu_layers': self.gpu_layers_var.get(),
+            'thinking_enabled': utils.settings.get_thinking_enabled(),
             'reflection_enabled': self.reflection_enabled_var.get()  # 添加反思设置
         }
         
@@ -87,7 +88,8 @@ class LightVTGUI:
         self.model_var.set(options['model_path'])
         utils.settings.set_model_path(options['model_path'])
         
-        # 应用反思设置
+        # 模型思考与译后反思独立设置
+        utils.settings.set_thinking_enabled(options['thinking_enabled'])
         self.reflection_enabled_var.set(options['reflection_enabled'])
         utils.settings.set_reflection_enabled(self.reflection_enabled_var.get())
 

@@ -12,30 +12,28 @@ class OptionsDialog(ctk.CTkToplevel):
         
         # 设置对话框属性
         self.title(localization.get("advanced_settings"))
-        self.geometry("360x240")
+        self.minsize(520, 1)
         self.resizable(False, False)
         
         # 设置为模态对话框
         self.transient(parent)
         self.grab_set()
         
-        # 居中显示
-        self.center_window()
-        
         # 创建界面
         self.create_widgets()
         
         # 初始化值
         self.load_settings()
+        self.center_window()
     
     def center_window(self):
         """将对话框居中显示"""
         self.update_idletasks()
-        width = 520
-        height = 520
+        width = max(self.winfo_width(), self.winfo_reqwidth())
+        height = self.winfo_reqheight()
         x = (self.winfo_screenwidth() // 2) - (width // 2)
         y = (self.winfo_screenheight() // 2) - (height // 2)
-        self.geometry(f"{width}x{height}+{x}+{y}")
+        self.geometry(f"+{x}+{y}")
     
     def create_widgets(self):
         """创建对话框界面"""
@@ -81,48 +79,39 @@ class OptionsDialog(ctk.CTkToplevel):
                                     command=self.browse_model, width=60)
         model_browse.grid(row=2, column=2, padx=(0, 10), pady=10)
         
-        # ===== 反思设置区域 =====
+        # ===== 翻译选项 =====
         translation_section = ctk.CTkFrame(main_frame)
         translation_section.grid(row=3, column=0, columnspan=3, sticky="ew", pady=15)
         translation_section.grid_columnconfigure(1, weight=1)
         
-        # 反思设置标题
-        reflection_title = ctk.CTkLabel(translation_section, 
-                                    text=localization.get("translation_options"), 
-                                    font=ctk.CTkFont(size=14, weight="bold"))
-        reflection_title.grid(row=0, column=0, columnspan=2, padx=15, pady=(15, 10), sticky="w")
-        
-        # 反思复选框
-        self.reflection_var = ctk.BooleanVar(value=True)  # 默认开启
-        self.reflection_checkbox = ctk.CTkCheckBox(
-            translation_section,
-            text=localization.get("enable_reflection"),
-            variable=self.reflection_var
+        translation_title = ctk.CTkLabel(
+            translation_section, text=localization.get("translation_options"),
+            font=ctk.CTkFont(size=14, weight="bold"),
         )
-        self.reflection_checkbox.grid(row=1, column=0, columnspan=2, padx=15, pady=(0, 10), sticky="w")
-        
-        # 反思说明
-        reflection_tips = ctk.CTkLabel(translation_section, 
-                                    text=localization.get("reflection_tips"), 
-                                    font=ctk.CTkFont(size=10), 
-                                    text_color=("gray50", "gray70"),
-                                    wraplength=400,
-                                    anchor="w", 
-                                    justify="left")
-        reflection_tips.grid(row=2, column=0, columnspan=2, padx=15, pady=(0, 15), sticky="w")
-        
-        # # GPU设置标题
-        # gpu_title = ctk.CTkLabel(main_frame, text="GPU设置:", 
-        #                         font=ctk.CTkFont(size=12, weight="bold"))
-        # gpu_title.grid(row=3, column=0, padx=10, pady=(20, 5), sticky="w")
-        
+        translation_title.grid(row=0, column=0, columnspan=2, padx=15, pady=(15, 10), sticky="w")
+
+        def add_translation_option(row, variable, label, tips):
+            checkbox = ctk.CTkCheckBox(translation_section, text=localization.get(label), variable=variable)
+            checkbox.grid(row=row, column=0, columnspan=2, padx=15, sticky="w")
+            description = ctk.CTkLabel(
+                translation_section, text=localization.get(tips), font=ctk.CTkFont(size=11),
+                text_color=("gray40", "gray70"), wraplength=400, justify="left", anchor="w",
+            )
+            description.grid(row=row + 1, column=0, columnspan=2, padx=(45, 15), pady=(2, 10), sticky="w")
+            return checkbox
+
+        self.thinking_var = ctk.BooleanVar(value=False)
+        self.thinking_checkbox = add_translation_option(1, self.thinking_var, "enable_thinking", "thinking_tips")
+        self.reflection_var = ctk.BooleanVar(value=True)
+        self.reflection_checkbox = add_translation_option(3, self.reflection_var, "enable_reflection", "reflection_tips")
+
         # GPU层数
         gpu_label = ctk.CTkLabel(translation_section, text=localization.get("gpu_layers"))
-        gpu_label.grid(row=4, column=0, padx=10, pady=5, sticky="w")
+        gpu_label.grid(row=5, column=0, padx=10, pady=5, sticky="w")
         
         # GPU滑块容器
         slider_frame = ctk.CTkFrame(translation_section, fg_color="transparent")
-        slider_frame.grid(row=4, column=1, padx=10, pady=5, sticky="ew")
+        slider_frame.grid(row=5, column=1, padx=10, pady=5, sticky="ew")
         slider_frame.grid_columnconfigure(0, weight=1)
         
         self.gpu_layers_var = ctk.StringVar(value="0")
@@ -140,7 +129,7 @@ class OptionsDialog(ctk.CTkToplevel):
         # GPU帮助说明
         gpu_help = ctk.CTkLabel(translation_section, text=localization.get("gpu_tips"), 
                             font=ctk.CTkFont(size=10), text_color=("gray50", "gray70"))
-        gpu_help.grid(row=5, column=0, columnspan=3, padx=10, pady=(0, 20), sticky="w")
+        gpu_help.grid(row=6, column=0, columnspan=3, padx=10, pady=(0, 20), sticky="w")
         
         # 分隔线
         separator = ctk.CTkFrame(main_frame, height=2)
@@ -171,6 +160,8 @@ class OptionsDialog(ctk.CTkToplevel):
             self.gpu_slider.set(gpu_layers)
             self.update_gpu_value(gpu_layers)
             
+        if 'thinking_enabled' in self.settings_data:
+            self.thinking_var.set(self.settings_data['thinking_enabled'])
         if 'reflection_enabled' in self.settings_data:
             self.reflection_var.set(self.settings_data['reflection_enabled'])
     
@@ -206,6 +197,7 @@ class OptionsDialog(ctk.CTkToplevel):
             'appearance_mode': self.appearance_var.get(),
             'model_path': self.model_var.get(),
             'gpu_layers': self.gpu_layers_var.get(),
+            'thinking_enabled': self.thinking_var.get(),
             'reflection_enabled': self.reflection_var.get()  # 添加反思设置
         }
         self.destroy()
