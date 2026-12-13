@@ -14,7 +14,7 @@ DEFAULT_CONFIG = {
     "last_target_lang": "zh-CN",
     "last_gpu_layers": -1,
     "n_ctx": 16384,
-    "max_tokens": 8192,
+    "max_tokens": 16384,
     "thinking_enabled": False,
     "window_geometry": "750x650",
     "appearance_mode": "系统",

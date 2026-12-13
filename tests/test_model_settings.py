@@ -32,7 +32,7 @@ class ModelSettingsTest(unittest.TestCase):
                 self.path.write_text(json.dumps(config), encoding="utf-8")
                 settings.initialize()
                 self.assertEqual(settings.get_n_ctx(), 16384)
-                self.assertEqual(settings.get_max_tokens(), 8192)
+                self.assertEqual(settings.get_max_tokens(), 16384)
 
     def test_thinking_is_a_persisted_boolean_independent_of_reflection(self):
         for config in ({}, {"thinking_enabled": "false"}, {"thinking_enabled": 1}):
